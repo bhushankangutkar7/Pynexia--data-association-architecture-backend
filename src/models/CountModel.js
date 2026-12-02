@@ -6,7 +6,7 @@ const CountSchema = new mongoose.Schema(
     _id: {
       type: String,
       required: true,
-      enum: ["emId","AttendanceId"],
+      enum: ["userId", "categoryId", "productId", "orderId"],
     },
     seq : {
       type: Number,

@@ -27,12 +27,13 @@ A REST API for managing users, product categories, products, and customer orders
    npm install
    ```
 
-2. Create a `.env` file in the project root. Start from `.env.example`:
+2. Create a `.env` file in the project root:
 
    ```dotenv
-   PORT=3000
-   MONGODB_URI=mongodb://127.0.0.1:27017/data_association
+   PORT=8000
+   MONGO_URL=mongodb://127.0.0.1:27017/data_association
    JWT_SECRET=replace-this-with-a-random-secret-at-least-32-characters
+   JWT_EXPIRES_IN=1h
    ```
 
    Use a unique, unpredictable `JWT_SECRET` of at least 32 characters. Do not commit `.env`.
@@ -66,7 +67,7 @@ Categories with products, products that occur in an order, and users with orders
 
 ## API conventions
 
-- Base URL: `http://localhost:3000`
+- Base URL: `http://localhost:8000` (or the value configured by `PORT`)
 - Send JSON using `Content-Type: application/json`.
 - Except for `GET /health`, registration, and login, endpoints require:
 
@@ -106,18 +107,18 @@ Categories with products, products that occur in an order, and users with orders
 
 ## cURL examples
 
-The examples use a POSIX shell and `jq` to capture IDs and the JWT from responses. Replace IDs or adapt variable syntax if using PowerShell or Windows Command Prompt.
+The following examples use Windows PowerShell and `curl.exe` (rather than PowerShell's `curl` alias). They create a user, category, product, and order, exercise every endpoint, then delete the resources in dependency order. Use an email address not already registered in your database.
 
 Set the base URL:
 
-```sh
-BASE_URL=http://localhost:3000
+```powershell
+$base = "http://localhost:8000"
 ```
 
 ### Health check
 
-```sh
-curl -i "$BASE_URL/health"
+```powershell
+curl.exe -i "$base/health"
 ```
 
 Expected response:
@@ -128,168 +129,150 @@ Expected response:
 
 ### Register and log in
 
-```sh
-curl -i -X POST "$BASE_URL/api/auth/register" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "email": "ada@example.com",
-    "password": "correct-horse-battery",
-    "firstName": "Ada",
-    "lastName": "Lovelace"
-  }'
+Registration returns a public user profile without the password or password hash.
+
+```powershell
+$body = @{
+  email = "ada@example.com"
+  password = "correct-horse-battery"
+  firstName = "Ada"
+  lastName = "Lovelace"
+} | ConvertTo-Json -Compress
+
+$registered = curl.exe -sS -X POST "$base/api/auth/register" `
+  -H "Content-Type: application/json" `
+  --data-raw $body | ConvertFrom-Json
+$registered
 ```
 
-Registration returns the public user profile (never the password or password hash). Log in to receive a token:
+Log in and save the token for protected endpoints:
 
-```sh
-LOGIN_RESPONSE=$(curl -s -X POST "$BASE_URL/api/auth/login" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "email": "ada@example.com",
-    "password": "correct-horse-battery"
-  }')
+```powershell
+$body = @{
+  email = "ada@example.com"
+  password = "correct-horse-battery"
+} | ConvertTo-Json -Compress
 
-echo "$LOGIN_RESPONSE"
-TOKEN=$(printf '%s' "$LOGIN_RESPONSE" | jq -r '.token')
+$login = curl.exe -sS -X POST "$base/api/auth/login" `
+  -H "Content-Type: application/json" `
+  --data-raw $body | ConvertFrom-Json
+$token = $login.token
+$auth = "Authorization: Bearer $token"
+$login
 ```
 
-Use the token for the authenticated requests below:
+### User endpoints
 
-```sh
-AUTH_HEADER="Authorization: Bearer $TOKEN"
+```powershell
+# Get the current user and populated orders
+curl.exe -i "$base/api/users/me" -H $auth
+
+# Update the current user's profile
+$body = @{ firstName = "Augusta" } | ConvertTo-Json -Compress
+curl.exe -i -X PATCH "$base/api/users/me" `
+  -H $auth -H "Content-Type: application/json" --data-raw $body
 ```
 
-### Create a category and product
+### Category endpoints
 
-```sh
-CATEGORY_RESPONSE=$(curl -s -X POST "$BASE_URL/api/categories" \
-  -H "$AUTH_HEADER" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Books",
-    "description": "Printed and digital books"
-  }')
+```powershell
+# List categories
+curl.exe -i "$base/api/categories" -H $auth
 
-echo "$CATEGORY_RESPONSE"
-CATEGORY_ID=$(printf '%s' "$CATEGORY_RESPONSE" | jq -r '.category._id')
+# Create a category and capture its MongoDB document ID
+$body = @{ name = "Books"; description = "Printed and digital books" } | ConvertTo-Json -Compress
+$categoryResponse = curl.exe -sS -X POST "$base/api/categories" `
+  -H $auth -H "Content-Type: application/json" --data-raw $body | ConvertFrom-Json
+$categoryId = $categoryResponse.category._id
+
+# Get one category and its products
+curl.exe -i "$base/api/categories/$categoryId" -H $auth
+
+# Update a category
+$body = @{ description = "Books and learning materials" } | ConvertTo-Json -Compress
+curl.exe -i -X PATCH "$base/api/categories/$categoryId" `
+  -H $auth -H "Content-Type: application/json" --data-raw $body
 ```
 
-Create a product with that category ID:
+### Product endpoints
 
-```sh
-PRODUCT_RESPONSE=$(curl -s -X POST "$BASE_URL/api/products" \
-  -H "$AUTH_HEADER" \
-  -H "Content-Type: application/json" \
-  -d "{
-    \"name\": \"Introduction to Algorithms\",
-    \"description\": \"A computer science textbook\",
-    \"price\": 45.50,
-    \"discount\": 0,
-    \"rating\": 4.5,
-    \"categoryId\": \"$CATEGORY_ID\"
-  }")
-
-echo "$PRODUCT_RESPONSE"
-PRODUCT_ID=$(printf '%s' "$PRODUCT_RESPONSE" | jq -r '.product._id')
-```
-
-### Create and retrieve an order
-
-The request supplies product IDs and quantities only. The API resolves the product prices and calculates the total.
-
-```sh
-ORDER_RESPONSE=$(curl -s -X POST "$BASE_URL/api/orders" \
-  -H "$AUTH_HEADER" \
-  -H "Content-Type: application/json" \
-  -d "{
-    \"items\": [
-      { \"productId\": \"$PRODUCT_ID\", \"quantity\": 2 }
-    ]
-  }")
-
-echo "$ORDER_RESPONSE"
-ORDER_ID=$(printf '%s' "$ORDER_RESPONSE" | jq -r '.order._id')
-```
-
-List the signed-in user's orders:
-
-```sh
-curl -i "$BASE_URL/api/orders" \
-  -H "$AUTH_HEADER"
-```
-
-Get one order:
-
-```sh
-curl -i "$BASE_URL/api/orders/$ORDER_ID" \
-  -H "$AUTH_HEADER"
-```
-
-The populated response includes the order's user, its product details, and each product's category.
-
-### Read related catalog data
-
-```sh
+```powershell
 # List products with category details
-curl -i "$BASE_URL/api/products" \
-  -H "$AUTH_HEADER"
+curl.exe -i "$base/api/products" -H $auth
 
-# Get one category with its products
-curl -i "$BASE_URL/api/categories/$CATEGORY_ID" \
-  -H "$AUTH_HEADER"
+# Create a product in the category created above
+$body = @{
+  name = "Introduction to Algorithms"
+  description = "A computer science textbook"
+  price = 45.50
+  discount = 0
+  rating = 4.5
+  categoryId = $categoryId
+} | ConvertTo-Json -Compress
+$productResponse = curl.exe -sS -X POST "$base/api/products" `
+  -H $auth -H "Content-Type: application/json" --data-raw $body | ConvertFrom-Json
+$productId = $productResponse.product._id
 
-# Get the current user and their populated orders
-curl -i "$BASE_URL/api/users/me" \
-  -H "$AUTH_HEADER"
+# Get one product
+curl.exe -i "$base/api/products/$productId" -H $auth
+
+# Update a product
+$body = @{ price = 49.99 } | ConvertTo-Json -Compress
+curl.exe -i -X PATCH "$base/api/products/$productId" `
+  -H $auth -H "Content-Type: application/json" --data-raw $body
 ```
 
-### Update resources
+### Order endpoints
 
-PATCH bodies contain only fields to change. User, product, and category updates require at least one valid field. Updating order items replaces the full item list and recalculates its total.
+The order request sends product IDs and quantities only. The API resolves current prices, stores them as `unitPrice`, and calculates `totalAmount`.
 
-```sh
-# Update profile
-curl -i -X PATCH "$BASE_URL/api/users/me" \
-  -H "$AUTH_HEADER" \
-  -H "Content-Type: application/json" \
-  -d '{"firstName":"Augusta"}'
+```powershell
+# List the signed-in user's orders
+curl.exe -i "$base/api/orders" -H $auth
 
-# Update product price
-curl -i -X PATCH "$BASE_URL/api/products/$PRODUCT_ID" \
-  -H "$AUTH_HEADER" \
-  -H "Content-Type: application/json" \
-  -d '{"price":49.99}'
+# Create an order
+$body = @{
+  items = @(
+    @{ productId = $productId; quantity = 2 }
+  )
+} | ConvertTo-Json -Compress -Depth 5
+$orderResponse = curl.exe -sS -X POST "$base/api/orders" `
+  -H $auth -H "Content-Type: application/json" --data-raw $body | ConvertFrom-Json
+$orderId = $orderResponse.order._id
+$orderResponse
 
-# Update category description
-curl -i -X PATCH "$BASE_URL/api/categories/$CATEGORY_ID" \
-  -H "$AUTH_HEADER" \
-  -H "Content-Type: application/json" \
-  -d '{"description":"Books and learning materials"}'
+# Get one populated order
+curl.exe -i "$base/api/orders/$orderId" -H $auth
 
-# Replace order items
-curl -i -X PATCH "$BASE_URL/api/orders/$ORDER_ID" \
-  -H "$AUTH_HEADER" \
-  -H "Content-Type: application/json" \
-  -d "{\"items\":[{\"productId\":\"$PRODUCT_ID\",\"quantity\":1}]}"
+# Replace the order's items and recalculate its total
+$body = @{
+  items = @(
+    @{ productId = $productId; quantity = 1 }
+  )
+} | ConvertTo-Json -Compress -Depth 5
+curl.exe -i -X PATCH "$base/api/orders/$orderId" `
+  -H $auth -H "Content-Type: application/json" --data-raw $body
 ```
 
-### Delete resources
+### Delete endpoints
 
-```sh
-curl -i -X DELETE "$BASE_URL/api/orders/$ORDER_ID" \
-  -H "$AUTH_HEADER"
+Delete in dependency order: orders, products, categories, then the current user. Associated resources cannot be deleted while references remain.
 
-curl -i -X DELETE "$BASE_URL/api/products/$PRODUCT_ID" \
-  -H "$AUTH_HEADER"
+```powershell
+# Delete one of the current user's orders
+curl.exe -i -X DELETE "$base/api/orders/$orderId" -H $auth
 
-curl -i -X DELETE "$BASE_URL/api/categories/$CATEGORY_ID" \
-  -H "$AUTH_HEADER"
+# Delete a product that is no longer in an order
+curl.exe -i -X DELETE "$base/api/products/$productId" -H $auth
 
-curl -i -X DELETE "$BASE_URL/api/users/me" \
-  -H "$AUTH_HEADER"
+# Delete a category that no longer has products
+curl.exe -i -X DELETE "$base/api/categories/$categoryId" -H $auth
+
+# Delete the current user after their orders are removed
+curl.exe -i -X DELETE "$base/api/users/me" -H $auth
 ```
 
-Delete related records in order: orders, then products, then categories, and finally the user. Each delete returns `204 No Content` if successful; protected associated records return `409 Conflict`.
+Successful deletes return `204 No Content`. Attempts to delete a category with products, a product in an order, or a user with orders return `409 Conflict`.
 
 ## Validation and error responses
 
@@ -310,7 +293,7 @@ Common status codes:
 | `409` | Duplicate unique value or deletion blocked by associated records. |
 | `500` | Unexpected server error. |
 
-Validation errors return a message and, where available, a list of `{ "path", "message" }` details. Other errors return a JSON `message`.
+Validation errors return a message and, where available, a list of `{ "field", "message" }` details. Other errors return a JSON `message`.
 
 ## Project layout
 
@@ -321,7 +304,7 @@ src/
   middlewares/   Authentication, Yup validation, and error handling
   models/        User, Order, Product, and Category Mongoose models
   routes/        Auth, User, Order, Product, and Category endpoints
-  utils/         Shared HTTP error type
+  utils/         HTTP errors, sequence generation, and system clock
   validators/    Yup request schemas
 tests/           Model relationship, validation, and health endpoint tests
 ```

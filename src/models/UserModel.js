@@ -1,5 +1,7 @@
 import bcrypt from "bcrypt";
 import mongoose from "mongoose";
+import systemClock from "../utils/SystemClock.js";
+import genNextSequence from "../utils/GenNextSequence.js";
 
 const userSchema = new mongoose.Schema(
   {
@@ -50,6 +52,12 @@ userSchema.pre('validate', async function () {
   if (this.isNew && !this.userId) {
     this.userId = await genNextSequence('userId', this.$session());
   };
+});
+
+userSchema.pre("save", async function hashPassword() {
+  if (this.isModified("password")) {
+    this.password = await bcrypt.hash(this.password, 12);
+  }
 });
 
 userSchema.pre(/^find|countDocuments/, async function () {

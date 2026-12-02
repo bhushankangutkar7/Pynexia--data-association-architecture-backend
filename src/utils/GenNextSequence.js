@@ -1,6 +1,6 @@
 import Counter from '../models/CountModel.js';
 
-const genNextSequence = async(sequenceName, session = null, next) => {
+const genNextSequence = async (sequenceName, session = null) => {
   try {
     const counter = await Counter.findOneAndUpdate(
       { _id: sequenceName },
