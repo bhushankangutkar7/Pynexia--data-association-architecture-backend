@@ -30,53 +30,78 @@ const prepareItems = async (items) => {
   return { items: orderItems, totalAmount };
 };
 
-export const listOrders = async (req, res) => {
-  const orders = await Order.find({ userId: req.user.id })
-    .populate("userId", "firstName lastName email")
-    .populate(productPopulation);
-  res.json({ orders });
-};
-
-export const getOrder = async (req, res) => {
-  const order = await Order.findOne({ _id: req.params.id, userId: req.user.id })
-    .populate("userId", "firstName lastName email")
-    .populate(productPopulation);
-  if (!order) {
-    throw new HttpError(404, "Order not found.");
+export const listOrders = async (req, res, next) => {
+  try {
+    const orders = await Order.find({ userId: req.user.id })
+      .populate("userId", "firstName lastName email")
+      .populate(productPopulation);
+    res.json({ orders });
+  } catch (err) {
+    console.error(`List Orders error: ${err.name} - ${err.message}`);
+    next(err);
   }
-  res.json({ order });
 };
 
-export const createOrder = async (req, res) => {
-  const prepared = await prepareItems(req.body.items);
-  const order = await Order.create({ userId: req.user.id, ...prepared });
-  await order.populate("userId", "firstName lastName email");
-  await order.populate(productPopulation);
-  res.status(201).json({ order });
-};
-
-export const updateOrder = async (req, res) => {
-  const prepared = await prepareItems(req.body.items);
-  const order = await Order.findOneAndUpdate(
-    { _id: req.params.id, userId: req.user.id },
-    prepared,
-    { new: true, runValidators: true },
-  )
-    .populate("userId", "firstName lastName email")
-    .populate(productPopulation);
-  if (!order) {
-    throw new HttpError(404, "Order not found.");
+export const getOrder = async (req, res, next) => {
+  try {
+    const order = await Order.findOne({ _id: req.params.id, userId: req.user.id })
+      .populate("userId", "firstName lastName email")
+      .populate(productPopulation);
+    if (!order) {
+      throw new HttpError(404, "Order not found.");
+    }
+    res.json({ order });
+  } catch (err) {
+    console.error(`Get Order error: ${err.name} - ${err.message}`);
+    next(err);
   }
-  res.json({ order });
 };
 
-export const deleteOrder = async (req, res) => {
-  const order = await Order.findOneAndDelete({
-    _id: req.params.id,
-    userId: req.user.id,
-  });
-  if (!order) {
-    throw new HttpError(404, "Order not found.");
+export const createOrder = async (req, res, next) => {
+  try {
+    const prepared = await prepareItems(req.body.items);
+    const order = await Order.create({ userId: req.user.id, ...prepared });
+    await order.populate("userId", "firstName lastName email");
+    await order.populate(productPopulation);
+    res.status(201).json({ order });
+  } catch (err) {
+    console.error(`Create Order error: ${err.name} - ${err.message}`);
+    next(err);
   }
-  res.status(204).end();
+};
+
+export const updateOrder = async (req, res, next) => {
+  try {
+    const prepared = await prepareItems(req.body.items);
+    const order = await Order.findOneAndUpdate(
+      { _id: req.params.id, userId: req.user.id },
+      prepared,
+      { new: true, runValidators: true },
+    )
+      .populate("userId", "firstName lastName email")
+      .populate(productPopulation);
+    if (!order) {
+      throw new HttpError(404, "Order not found.");
+    }
+    res.json({ order });
+  } catch (err) {
+    console.error(`Update Order error: ${err.name} - ${err.message}`);
+    next(err);
+  }
+};
+
+export const deleteOrder = async (req, res, next) => {
+  try {
+    const order = await Order.findOneAndDelete({
+      _id: req.params.id,
+      userId: req.user.id,
+    });
+    if (!order) {
+      throw new HttpError(404, "Order not found.");
+    }
+    res.status(204).end();
+  } catch (err) {
+    console.error(`Delete Order error: ${err.name} - ${err.message}`);
+    next(err);
+  }
 };

@@ -3,6 +3,12 @@ import mongoose from "mongoose";
 
 const userSchema = new mongoose.Schema(
   {
+    userId:{
+      type: Number,
+      required: true,
+      unique: true,
+      default: 0,
+    },
     email: {
       type: String,
       required: true,
@@ -27,7 +33,11 @@ const userSchema = new mongoose.Schema(
       select: false,
     },
   },
-  { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } },
+  { 
+    timestamps: {
+      currentTime: () => systemClock.now(),
+    }, 
+  },
 );
 
 userSchema.virtual("orders", {
@@ -36,10 +46,32 @@ userSchema.virtual("orders", {
   foreignField: "userId",
 });
 
-userSchema.pre("save", async function hashPassword() {
-  if (this.isModified("password")) {
-    this.password = await bcrypt.hash(this.password, 12);
+userSchema.pre('validate', async function () {
+  if (this.isNew && !this.userId) {
+    this.userId = await genNextSequence('userId', this.$session());
+  };
+});
+
+userSchema.pre(/^find|countDocuments/, async function () {
+  if (!this.getOptions().includeDeleted) {
+    this.where({ deletedAt: null });
+  };
+});
+
+userSchema.set('toJSON', {
+  virtuals: true,
+  transform: (doc, ret) => {
+    delete ret.__v;
+    return ret;
   }
+});
+
+userSchema.set('toObject', { 
+  virtuals: true ,
+  transform: (doc, ret) => {
+    delete ret.__v;
+    return ret;
+  }  
 });
 
 const User = mongoose.model("User", userSchema);

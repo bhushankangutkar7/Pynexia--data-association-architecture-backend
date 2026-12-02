@@ -15,12 +15,44 @@ export const register = async (req, res) => {
   res.status(201).json({ user: publicUser(user) });
 };
 
-export const login = async (req, res) => {
-  const user = await User.findOne({ email: req.body.email }).select("+password");
-  if (!user || !(await bcrypt.compare(req.body.password, user.password))) {
-    throw new HttpError(401, "Invalid email or password.");
-  }
+export const login = async ( req, res, next ) => {
+  try {
+    const { email, password } = req.body;
+    
+    const user = await User.findOne({email}).select("+password");
+    
+    if (!user) {
+      throw new HttpError(404, "Admin not found");
+    };
 
-  const token = jwt.sign({ sub: user.id }, process.env.JWT_SECRET, { expiresIn: "1d" });
-  res.json({ token, user: publicUser(user) });
+    const isPasswordMatched = await comparePassword(password, user.password);
+
+    if (!isPasswordMatched) {
+      throw new HttpError(401, "Invalid credentials");
+    };
+
+    const tokenPayload = {
+      _id: user._id,
+      emId: user.emId,
+    };
+
+    const token = generateToken(tokenPayload);
+
+    const empResponse = user.toObject ? user.toObject() : user.toJSON();
+    delete empResponse.password;
+    delete empResponse.deletedAt;
+    delete empResponse?.id;
+
+    return res.status(200).json({
+      status: 200,
+      success: true,
+      message: "Admin logged in sucessfully",
+      access_token: token,
+      data: empResponse,
+    });
+
+  } catch(err) {
+    console.error(`Login error: ${err.name} - ${err.message}`);
+    next(err);
+  };
 };

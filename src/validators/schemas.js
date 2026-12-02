@@ -7,8 +7,8 @@ export const registerSchema = yup
   .object({
     email,
     password,
-    firstName: yup.string().trim().min(1).required(),
-    lastName: yup.string().trim().min(1).required(),
+    firstName: yup.string().trim().min(2).max(20).required(),
+    lastName: yup.string().trim().min(2).max(20).required(),
   })
   .noUnknown();
 

@@ -1,4 +1,6 @@
 import mongoose from "mongoose";
+import systemClock from '../utils/SystemClock.js';
+import genNextSequence from "../utils/GenNextSequence.js";
 
 const orderItemSchema = new mongoose.Schema(
   {
@@ -23,6 +25,12 @@ const orderItemSchema = new mongoose.Schema(
 
 const orderSchema = new mongoose.Schema(
   {
+    orderId: {
+      type: Number,
+      required: true,
+      unique: true,
+      default: 0,
+    },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -43,8 +51,40 @@ const orderSchema = new mongoose.Schema(
       min: 0,
     },
   },
-  { timestamps: true },
+  { 
+    timestamps: {
+      currentTime: () => systemClock.now(),
+    }, 
+  },
 );
+
+orderSchema.pre('validate', async function () {
+  if (this.isNew && !this.orderId) {
+    this.orderId = await genNextSequence('orderId', this.$session());
+  };
+});
+
+orderSchema.pre(/^find|countDocuments/, async function () {
+  if (!this.getOptions().includeDeleted) {
+    this.where({ deletedAt: null });
+  };
+});
+
+orderSchema.set('toJSON', {
+  virtuals: true,
+  transform: (doc, ret) => {
+    delete ret.__v;
+    return ret;
+  }
+});
+
+orderSchema.set('toObject', { 
+  virtuals: true ,
+  transform: (doc, ret) => {
+    delete ret.__v;
+    return ret;
+  }  
+});
 
 const Order = mongoose.model("Order", orderSchema);
 
